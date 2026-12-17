@@ -646,6 +646,39 @@ check_db production
 test ! -e public/uploads/local-only
 test ! -e shared-uploads/local-only
 
+begin_case 'Scope project exclusions to each upload directory and protect local files'
+exclusions=.ddev/typo3-deployer-pull.exclude
+archive='media/catalog originals'
+release="$work/staging/current"
+mkdir -p "$fileadmin/$archive" "$release/$fileadmin/$archive" "$release/public/uploads/$archive"
+printf 'local\n' >"$fileadmin/$archive/keep"
+touch "$fileadmin/$archive/local-only" "$fileadmin/media/stale"
+printf 'remote\n' >"$release/$fileadmin/$archive/keep"
+touch "$release/$fileadmin/$archive/new" "$release/$fileadmin/media/sibling"
+touch "$release/public/uploads/$archive/new" "$release/shared-uploads/export.zip"
+printf '# Large files\r\n\r\n%s\r\n%s' "$fileadmin/$archive/" 'shared-uploads/*.zip' >"$exclusions"
+pull --skip-db --environment=host=staging -y
+[[ "$(cat "$fileadmin/$archive/keep")" == local ]]
+test -f "$fileadmin/$archive/local-only"
+test ! -e "$fileadmin/$archive/new"
+test -f "$fileadmin/media/sibling"
+test ! -e "$fileadmin/media/stale"
+test -f "public/uploads/$archive/new"
+test ! -e shared-uploads/export.zip
+
+begin_case 'Reject invalid project exclusions before replacing the database or files'
+printf '# Invalid path\npublic/fileadmin/../uploads/\n' >"$exclusions"
+expect_failure "$exclusions:2: Use a project-relative path" pull --environment=host=staging -y
+printf 'public/fileadmin-other/media/\n' >"$exclusions"
+expect_failure 'must point inside a configured upload directory' pull --environment=host=staging -y
+check_db production
+test -f "$fileadmin/$archive/local-only"
+rm "$exclusions"
+pull --skip-db --environment=host=staging -y
+test -f "$fileadmin/$archive/new"
+test ! -e "$fileadmin/$archive/local-only"
+test -f shared-uploads/export.zip
+
 begin_case 'Report completed and unattempted directories after a later transfer fails'
 # The first directory succeeds, the second fails, and the third is not touched.
 touch shared-uploads/untouched-after-failure

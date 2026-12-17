@@ -114,6 +114,25 @@ timestamps and safe symlinks, using local ownership and permission defaults.
 Files absent upstream are deleted. `_processed_/`, `_temp_/` and
 `node_modules/` are excluded from transfers and deletions.
 
+### Project exclusions
+
+The project owns the optional `.ddev/typo3-deployer-pull.exclude` file.
+It is outside the add-on manifest. Each rule must identify a path inside
+one of the effective upload directories. For example, the provider passes
+`public/fileadmin/media/originals/` as `--exclude=/media/originals/` only
+when mirroring `public/fileadmin`. The leading slash anchors the pattern to
+that transfer root. A matching path under `public/uploads` still transfers.
+The built-in exclusions always apply.
+
+Use unquoted paths, including any spaces. The provider accepts LF and CRLF
+line endings. It rejects absolute paths, empty path segments, `.` and `..`
+segments and rules without a matching upload directory prefix. A rule can
+match zero entries inside that directory. The provider checks the file
+during local preflight, including database-only pulls, and reads it again
+before the file transfer.
+
+### Transfer diagnostics
+
 Each rsync transfer captures stderr in a private temporary file. On failure,
 repeated `Illegal byte sequence` diagnostics are counted, with at most three
 compact examples printed (relative to the local destination where possible,

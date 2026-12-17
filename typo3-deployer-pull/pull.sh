@@ -192,6 +192,32 @@ read_upload_directories() {
         upload_directories+=("$path")
         destinations+=("$resolved")
     done
+    read_upload_exclusions
+}
+
+# Each rsync has its own transfer root. Validate the project-relative prefix
+# before importing data so a misplaced rule cannot silently lose protection.
+read_upload_exclusions() {
+    local file=.ddev/typo3-deployer-pull.exclude pattern directory line=0
+    upload_exclusions=()
+    [[ -e "$file" || -L "$file" ]] || return 0
+    [[ -f "$file" && -r "$file" ]] || die "Expected a readable exclusion file at $file."
+    while IFS= read -r pattern || [[ -n "$pattern" ]]; do
+        line=$((line + 1))
+        pattern=${pattern%$'\r'}
+        case "$pattern" in
+            ''|'#'*) continue ;;
+            /*|*//*|*/./*|*/../*|*/.|*/..)
+                die "$file:$line: Use a project-relative path without empty, . or .. segments." ;;
+        esac
+        for directory in ${upload_directories[@]+"${upload_directories[@]}"}; do
+            if [[ "$pattern" == "$directory/"?* ]]; then
+                upload_exclusions+=("$pattern")
+                continue 2
+            fi
+        done
+        die "$file:$line: '$pattern' must point inside a configured upload directory. Check upload_dirs and include the path from the project root."
+    done < "$file"
 }
 
 # The file phase cannot know whether DDEV imported or skipped the database.
@@ -297,6 +323,14 @@ report_rsync_errors() {
 mirror_upload_directory() (
     local destination error_log status keep_error_log=0 has_encoding_errors=0 started=$SECONDS
     local completed=$2 total=$3 documentation='https://github.com/ErHaWeb/ddev-typo3-deployer-pull#troubleshooting'
+    local pattern
+    local -a excludes=(--exclude=_processed_/ --exclude=_temp_/ --exclude=node_modules/)
+    for pattern in ${upload_exclusions[@]+"${upload_exclusions[@]}"}; do
+        if [[ "$pattern" == "$1/"* ]]; then
+            excludes+=("--exclude=${pattern#"$1"}")
+            log_skip "Excluded by .ddev/typo3-deployer-pull.exclude: $pattern"
+        fi
+    done
     # Assign first: a failed substitution inside cd would leave cd at "".
     destination=$(resolve_upload_directory "$1") || exit 1
     cd -P -- "$destination"
@@ -305,7 +339,7 @@ mirror_upload_directory() (
         || die "Could not create a temporary rsync error log. No files have been mirrored in this directory."
     trap 'if ((keep_error_log == 0)); then rm -f -- "$error_log"; fi' EXIT
     log_step "Synchronizing $1 ..."
-    rsync -rltz --safe-links --delete --exclude=_processed_/ --exclude=_temp_/ --exclude=node_modules/ -e "ssh ${ssh_options[*]}" \
+    rsync -rltz --safe-links --delete "${excludes[@]}" -e "ssh ${ssh_options[*]}" \
         -- "$ssh_host:$deploy_path/current/$1/" ./ 2>"$error_log" || {
         status=$?
         report_rsync_errors "$error_log" "$destination"

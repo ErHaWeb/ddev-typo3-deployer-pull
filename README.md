@@ -177,6 +177,32 @@ project root, `.git`, `.ddev`, overlapping destinations and paths resolving
 outside the project are rejected. See the [technical reference](docs/technical-reference.md#file-synchronization)
 for path restrictions and details.
 
+### Exclude large directories or files
+
+Create `.ddev/typo3-deployer-pull.exclude` in your project to skip files you
+do not need locally. For the upload directories above, it could contain
+
+```text
+# Keep the original media archive on the server
+public/fileadmin/media/originals/
+public/uploads/exports/*.zip
+private/uploads/backup.sql
+```
+
+Write one path per line **relative to the project root**. Start with the
+exact upload directory, including the docroot where applicable. Use a
+trailing slash for a directory. The part inside the upload directory accepts
+rsync patterns. Blank lines and lines starting with `#` are ignored.
+
+The next `ddev pull typo3-deployer` skips matching downloads and protects
+existing local matches from deletion. Removing a rule resumes mirroring,
+including deletion of local-only files. Imported TYPO3 records can still
+reference files you skip.
+
+Commit the file to share the rules with your team. Add-on updates preserve
+it. See the [technical reference](docs/technical-reference.md#project-exclusions)
+for validation and matching details.
+
 ### Choose another deployment environment
 
 Add further hosts to your existing `.hosts.yml`, for example `staging`.
